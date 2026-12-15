@@ -10,6 +10,32 @@
 - **signaling-server** — 轻量信令服务（Java 单文件，~50KB）
 - **envelope-server** — 离线消息信封中转（Python，零知识密文队列）
 
+## 目录结构
+
+```
+crypto-core/          X25519 + AES-256-GCM 引擎（Java，仅依赖 BouncyCastle）
+  src/                实现
+  selftest/           21 项自测（纯 main，无 JUnit）
+signaling-server/     信令服务（Java 单文件，仅 JDK）
+  tests/              13 项端到端自测（真起服务 + 真 TCP 客户端）
+envelope-server/      离线信封中转（Python 标准库）
+  tests/              26 项自测（临时 HOME + 随机端口，不碰现有实例）
+run_all_tests.sh      一键跑完三个模块
+```
+
+## 构建与自测
+
+需要 JDK 17+ 与 Python 3.8+，无 Maven / Gradle 依赖。
+
+```bash
+./run_all_tests.sh                      # 全部：60 项
+cd crypto-core && ./build.sh            # 单模块
+cd signaling-server && ./build.sh       # 会自动起服务再关掉
+cd envelope-server && ./build.sh
+```
+
+推送后 GitHub Actions（`.github/workflows/build.yml`）会在 Ubuntu 上重跑同一套用例。
+
 ## 没有开源的部分
 
 完整的 Android 客户端（UI、消息路由、通话状态机）**不开源**。
@@ -35,6 +61,34 @@
 - **TOFU**：首次见面信任，之后固定
 - **消息加密**：AES-256-GCM，静态 ECDH 派生会话密钥
 - **离线投递**：信封服务只存密文，元数据 `to` 用 HMAC 匿名化
+- **每用户密钥**：`/enroll` 下发独立密钥，`/pull` `/ack` 只允许操作自己的队列
+
+### 信令协议（行式 JSON，每行一条）
+
+```
+C->S {"type":"create","from":"A","pubfp":"...","pubkey":"...","roomId":"可选固定房号"}
+S->C {"type":"created","room":"R","inviteCode":"XXXXXX","token":"..."}
+C->S {"type":"join","room":"R","inviteCode":"XXXXXX","from":"B","pubfp":"..."}
+S->C {"type":"joined","room":"R","peers":["A"]}
+S->C {"type":"peer-joined","from":"B","pubfp":"..."}
+C->S {"type":"signal","to":"B","data":{...}}
+S->C {"type":"signal","from":"A","data":{...}}
+S->C {"type":"error","message":"..."}
+```
+
+已实现的防护：邀请码错误限速、固定房号不可重复创建、同身份不可顶替在线连接、房间锁定。
+
+### 信封接口
+
+```
+GET  /health                          共享密钥或身份密钥
+POST /enroll  {"peer":"<哈希后的自身ID>"}   → {"key":"<64位hex>"}，幂等
+POST /put     {"to","from","rid","blob"}   from 必须与身份一致
+GET  /pull?to=<自身ID>                  只能拉自己的队列，否则 403
+POST /ack     {"to","ids":[...]}         只能 ack 自己的
+```
+
+配额：每用户 200 条、单 blob 64KB、TTL 72 小时、请求体 512KB。
 
 ## 已知限制
 
