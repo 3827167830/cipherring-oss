@@ -1,0 +1,30 @@
+# 构建产物
+build/
+build_dbg/
+*.class
+*.apk
+*.jar
+out/
+
+# Python
+__pycache__/
+*.pyc
+
+# 本地配置与密钥
+*.local
+*.env
+env.txt
+psk*
+*.key
+*.pem
+*.p12
+
+# 日志与数据
+*.log
+*.jsonl
+data/
+
+# IDE
+.idea/
+.vscode/
+*.iml
