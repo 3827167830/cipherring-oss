@@ -1,24 +1,54 @@
-GNU AFFERO GENERAL PUBLIC LICENSE
-Version 3, 19 November 2007
+CipherRing Proprietary Source License v1.0
+Copyright (c) 2026 CipherRing Contributors. All rights reserved.
 
-Copyright (C) 2026 CipherRing Contributors
+【性质】本许可证是「源码可见」（Source Available）许可证，**不是开源许可证**。
+      源码公开仅供学习参考，不代表授权使用。
 
-This program is free software: you can redistribute it and/or modify
-it under the terms of the GNU Affero General Public License as published
-by the Free Software Foundation, either version 3 of the License, or
-(at your option) any later version.
+────────────────────────────────────────
+第 1 条  允许的行为
+────────────────────────────────────────
+  a) 阅读、查看本软件的全部源码
+  b) 学习其中的协议设计与算法思路
+  c) 在技术讨论、教学、研究文章中引用代码片段（须注明出处）
+  d) 自行**独立重写**类似功能的实现（不得复制本软件代码）
 
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU Affero General Public License for more details.
+────────────────────────────────────────
+第 2 条  禁止的行为
+────────────────────────────────────────
+  a) 复制、修改、分发本软件的源码或编译产物
+  b) 将本软件（或修改版）部署为任何形式的在线服务
+  c) 基于本软件提供商业或非商业的托管服务
+  d) 再许可、出售、转让、出租本软件
+  e) 将本软件代码片段用于闭源商业产品
+  f) 绕过或移除本许可证声明
 
-You should have received a copy of the GNU Affero General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
+────────────────────────────────────────
+第 3 条  服务授权
+────────────────────────────────────────
+  本软件的**运营权归著作权人独有**。
+  任何第三方如需：
+    - 部署本软件为服务
+    - 基于本软件提供服务
+    - 商业使用
+  必须事先获得著作权人的**书面授权**。
 
-完整条款：https://www.gnu.org/licenses/agpl-3.0.txt
+  授权申请请联系：[EMAIL_PLACEHOLDER]
 
-【重要】AGPL-3.0 的关键约束：
-- 你可以自由使用、修改、分发
-- 但如果你把它作为网络服务提供给他人，必须公开修改后的源码
-- 商业使用（SaaS）也必须开源
+────────────────────────────────────────
+第 4 条  终止
+────────────────────────────────────────
+  违反本许可证任一条款，所授予的全部权利立即终止。
+  终止后必须销毁所有副本，并停止一切使用行为。
+
+────────────────────────────────────────
+第 5 条  免责声明
+────────────────────────────────────────
+  本软件按「原样」提供，不附带任何明示或暗示的担保，
+  包括但不限于适销性、特定用途适用性、不侵权的担保。
+  在任何情况下，著作权人均不对因使用本软件产生的
+  任何直接、间接、偶然、特殊或后果性损害承担责任。
+
+────────────────────────────────────────
+第 6 条  适用法律
+────────────────────────────────────────
+  本许可证的解释与执行适用中华人民共和国法律。
