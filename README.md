@@ -82,13 +82,29 @@ run_all_tests.sh      一键跑完三个模块
 需要 JDK 17+ 与 Python 3.8+，无 Maven / Gradle 依赖。
 
 ```bash
-./run_all_tests.sh                      # 全部：60 项
+./run_all_tests.sh                      # 全部：74 项
 cd crypto-core && ./build.sh            # 单模块
 cd signaling-server && ./build.sh       # 会自动起服务再关掉
 cd envelope-server && ./build.sh
 ```
 
 推送后 GitHub Actions（`.github/workflows/build.yml`）会在 Ubuntu 上重跑同一套用例。
+
+### 看前向保密怎么工作
+
+```bash
+cd crypto-core && sh examples/run.sh
+```
+
+跑完 14 项，覆盖完整的一次握手：
+
+1. 双方各生成一把一次性 X25519，用长期共享密钥给对方的临时公钥签 HMAC
+2. 验签——第三方伪造的临时公钥在这里被拒
+3. 双方用一次性密钥派生出同一把会话密钥（长期私钥完全不参与）
+4. A 加密、B 解密
+5. v1 密钥解不开 v2 密文（所以"双试兼容"不会误判）
+6. 最后一步是重点：**假装攻击者已经拿到双方长期私钥**，三种方式尝试还原会话密钥，
+   全部失败——这就是前向保密。
 
 ## 没有开源的部分
 
