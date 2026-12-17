@@ -1,5 +1,59 @@
 # CipherRing 开放组件
 
+> **An end-to-end encrypted messenger that runs its own server on a second-hand Android phone.**
+>
+> 一台旧安卓手机就是你的私密通信服务器：信令、TURN 中继、离线信封队列、看板，
+> 全部跑在一台 8GB 的闲置机子上。不需要 VPS，不需要域名，不需要云账号。
+
+[English](#english) · [中文](#这是什么)
+
+---
+
+## English
+
+### What this is
+
+The open protocol layer and crypto core of **CipherRing** — a small E2E encrypted
+chat and voice app whose entire backend is one idle Android phone.
+
+| | |
+|---|---|
+| **Encryption** | X25519 + AES-256-GCM (AEAD), pure Java |
+| **Forward secrecy** | Per-session ephemeral X25519, ephemeral public keys authenticated by the long-term key — a leaked identity key cannot decrypt past messages |
+| **Offline messages** | Zero-knowledge envelope queue: the server stores ciphertext it cannot open |
+| **Voice** | WebRTC DTLS-SRTP, plus a push-to-talk mode |
+| **Identity** | TOFU; fingerprints compared out of band |
+| **Backend** | Java signaling + Python envelope + Go TURN, all on one phone |
+
+### Why bother
+
+Signal works. But it asks you to trust someone else's servers, and to hand over a phone number.
+
+CipherRing asks you to trust one phone — the one already in your drawer — and nothing else.
+Your friends install the APK, scan a room code, and talk. The server sees ciphertext,
+timing, and nothing more.
+
+### Try it
+
+```bash
+git clone https://github.com/3827167830/cipherring-oss
+cd cipherring-oss
+./run_all_tests.sh
+```
+
+74 assertions across crypto, signaling and envelope. No network access needed
+except the BouncyCastle jar download.
+
+### Status, honestly
+
+Not audited. No iOS client. PFS is per-session, not per-message.
+Envelope traffic still leaks counts and sizes. Read `PROTOCOL.md` §9 before you trust it
+with anything that matters.
+
+---
+
+## 这是什么
+
 端到端加密语音通话 App「密语圈」的**协议与核心算法**开源部分。
 
 ## 这是什么
@@ -15,7 +69,7 @@
 ```
 crypto-core/          X25519 + AES-256-GCM 引擎（Java，仅依赖 BouncyCastle）
   src/                实现
-  selftest/           21 项自测（纯 main，无 JUnit）
+  selftest/           35 项自测（纯 main，无 JUnit）
 signaling-server/     信令服务（Java 单文件，仅 JDK）
   tests/              13 项端到端自测（真起服务 + 真 TCP 客户端）
 envelope-server/      离线信封中转（Python 标准库）
@@ -106,10 +160,25 @@ POST /ack     {"to","ids":[...]}         只能 ack 自己的
 
 ## License
 
-**Proprietary Source License v1.0** — 源码可见，**非开源**。
+**AGPL-3.0** — 真开源。
 
-- ✅ 可以看、可以学
-- ❌ 不可以改、不可以部署、不可以提供服务
-- 服务运营权归作者独有，第三方需书面授权
+- ✅ 可以看、可以改、可以自建、可以商用
+- ⚠️ 如果你把它改好并**部署成对外服务**，你必须同样以 AGPL-3.0 开源你的修改
+- ⚠️ 自用（家里、公司内部、自己几个朋友之间）不受开源义务约束
+
+选 AGPL 而不是 MIT 的原因：这个项目最有价值的用法就是"自己搭一个"，但不想让人拿去做闭源产品卖钱。
 
 完整条款见 [LICENSE](LICENSE)。
+
+## 为什么做这个
+
+Signal 很好，但它要你相信它的服务器，而且你得用别人的手机号。
+SimpleX 很好，但它太怪，朋友不会装。
+
+CipherRing 的目标很窄：**一台旧手机，一个 IP，几个朋友，说话没人听得见**。
+
+服务器可以是任何一台闲置安卓机。8GB 内存足够跑信令、TURN、离线信封、看板全部七个服务。
+没有域名也能用，没有公网 IP 就用 Tailscale。
+
+端到端加密、前向保密、零知识离线投递——这些不是宣传词，是 `PROTOCOL.md` 里逐字节写清楚的，
+`run_all_tests.sh` 里 74 项断言跑得出来的东西。
