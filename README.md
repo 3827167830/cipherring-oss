@@ -44,6 +44,16 @@ cd cipherring-oss
 74 assertions across crypto, signaling and envelope. No network access needed
 except the BouncyCastle jar download.
 
+Want to watch the crypto work instead of trusting a test report?
+
+```bash
+cd crypto-core && sh examples/run.sh
+```
+
+Two runnable examples, 30 assertions, no emulator or phone required. The second
+one demonstrates why offline envelopes cannot use the session key — the bug this
+codebase actually shipped once.
+
 ### Run your own server
 
 ```bash
@@ -115,21 +125,35 @@ cd envelope-server && ./build.sh
 
 推送后 GitHub Actions（`.github/workflows/build.yml`）会在 Ubuntu 上重跑同一套用例。
 
-### 看前向保密怎么工作
+### 跑起来看
 
 ```bash
 cd crypto-core && sh examples/run.sh
 ```
 
-跑完 14 项，覆盖完整的一次握手：
+两个示例，共 30 项断言，不需要模拟器也不需要装 App。
+
+**一、完整握手（14 项）**
 
 1. 双方各生成一把一次性 X25519，用长期共享密钥给对方的临时公钥签 HMAC
-2. 验签——第三方伪造的临时公钥在这里被拒
+2. 验签 —— 第三方伪造的临时公钥在这里被拒
 3. 双方用一次性密钥派生出同一把会话密钥（长期私钥完全不参与）
 4. A 加密、B 解密
 5. v1 密钥解不开 v2 密文（所以"双试兼容"不会误判）
-6. 最后一步是重点：**假装攻击者已经拿到双方长期私钥**，三种方式尝试还原会话密钥，
-   全部失败——这就是前向保密。
+6. 模拟双方长期私钥全部泄露，三种方式都还原不出会话密钥
+
+**二、信封为什么不能用会话密钥（16 项）**
+
+这个示例证明的不是"代码能跑"，而是"另一种写法会丢消息"。
+它复现了实现前向保密时真实踩到的坑：信封用会话密钥封，
+接收方重启后临时私钥没了，那条消息就永久解不开。
+
+1. 会话密钥确实更强 —— 长期私钥泄露也解不开它
+2. 但它不能用于延迟投递 —— 重启后新密钥解不开旧密文，旧密文就此永久不可解
+3. 换长期密钥封能跨重启，代价是牺牲了前向保密
+4. 正确做法：实时通道用会话密钥，离线信封用长期密钥，两种密文交叉解密都失败
+5. 拦掉临时公钥交换就退回 v1 —— 协议层拦不住这种降级，
+   所以客户端必须把"当前是不是前向保密会话"显示给用户
 
 ## 部署一个自己的服务端
 
