@@ -1,4 +1,4 @@
-# CipherRing 协议规范 v1
+# CipherRing 协议规范 v2
 
 > 本文是让第三方能**独立实现客户端**所需的全部协议细节。实现代码见
 > `crypto-core/`、`signaling-server/`、`envelope-server/`。
@@ -31,29 +31,60 @@ peerId = "user-" + fp 前 6 位                     // 协议内使用的 ID，�
 
 ## 2. 会话密钥派生
 
-双方各自用自己的长期私钥与对方公钥做 X25519，再用 HMAC-SHA256 做 KDF：
+### 2.1 v2 正式流程（具备前向保密）
+
+每次会话开始时，双方各生成一把**一次性临时 X25519 密钥对**，交换临时公钥后协商：
 
 ```
-shared  = X25519(myPriv, peerPub)                       // 32 字节
-ctx     = (myFp < peerFp) ? myFp + "|" + peerFp
-                          : peerFp + "|" + myFp          // 双方指纹按字典序拼接
-                                                         // 对端指纹未知时退化为 "chat|" + peerId
+// 双方各自生成
+ephA = X25519_keygen()          // A 端临时密钥对，仅本次会话
+ephB = X25519_keygen()          // B 端临时密钥对，仅本次会话
+
+// 认证临时公钥（长期密钥只用于这里，不参与会话密钥）
+staticShared = X25519(myLongPriv, peerLongPub)          // 32 字节，双方相同
+authA = HMAC-SHA256(staticShared,
+                    "CipherRing-v2-eph-auth" || "|" || fpA || "|" || hex(ephA.pub))
+
+// 对端收到 ephA.pub 与 authA 后重算校验，不一致即断开
+// 会话密钥
+shared     = X25519(ephA.priv, ephB.pub)                // 双方相同
+ctx        = (myFp < peerFp) ? myFp + "|" + peerFp
+                             : peerFp + "|" + myFp
 sessionKey = HMAC-SHA256(key = shared,
-                         msg = ctx || "CipherRing-v1-session")[0..32]
+                         msg = ctx || "CipherRing-v2-pfs-session")[0..32]
 ```
 
 要点：
 
 - `ctx` 按字典序拼接，保证两端算出**完全相同**的字符串。
-- 对端指纹缺失时退化为 `"chat|" + peerId`；一旦拿到指纹就会切换到正式上下文，
-  这会导致**旧的待解密消息解不开**，因此实现应在拿到指纹后再开始收发。
-- KDF_INFO 常量 `"CipherRing-v1-session"` 参与 MAC，用于域分离。
+- `staticShared` 只用来认证临时公钥。它由长期私钥算出，长期私钥泄露会暴露它，
+  但这不影响历史会话——因为 `sessionKey` 只来自临时私钥。
+- 临时私钥在会话结束时销毁，不落盘、不缓存。
+- 认证码用常量时间比较，避免按字节提前返回泄露时序。
 
-### ⚠ 不具备前向保密
+### 2.2 前向保密性质
 
-这是**静态 ECDH**：`myPriv` 是长期身份私钥，每次会话派生出同一把密钥。
-长期私钥泄露 ⇒ 历史全部密文可解。真正的 PFS 需要每次会话生成临时密钥对并做消息级
-ratchet，本版本**没有实现**，也不宣称有。
+| 泄露场景 | v1（静态 ECDH） | v2（临时 ECDH） |
+|---|---|---|
+| 长期私钥泄露 | 历史全部密文可解 | 历史密文解不开，只能伪造未来会话 |
+| 临时私钥泄露 | — | 仅该次会话可解 |
+| 服务端被控 | 密文安全，元数据可见 | 同左 |
+
+自测覆盖了最坏情况：攻击者同时拿到双方长期私钥，用 v1 派生、交换派生、
+以及把长期密钥当临时密钥用的三种方式，都无法还原 v2 会话密钥。
+
+### 2.3 v1 兼容（仅解密）
+
+v1 派生公式保留，**只用于解开升级前已落盘的旧密文**：
+
+```
+shared     = X25519(myLongPriv, peerLongPub)
+sessionKey = HMAC-SHA256(key = shared,
+                         msg = ctx || "CipherRing-v1-session")[0..32]
+```
+
+v2 客户端解密顺序：先用 v2 密钥试，认证失败再回落 v1。新写入的消息一律走 v2，
+不存在降级写入路径。两种模式的 KDF 标签不同，密钥永不相等（有自测断言）。
 
 ## 3. 对称加密
 

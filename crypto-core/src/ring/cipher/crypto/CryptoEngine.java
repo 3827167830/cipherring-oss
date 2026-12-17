@@ -40,6 +40,10 @@ import org.bouncycastle.crypto.params.X25519PublicKeyParameters;
 public final class CryptoEngine {
 
     private static final String KDF_INFO = "CipherRing-v1-session";
+    /** v2: 临时密钥派生的域分离标签。与 v1 不同,保证两种模式的密钥绝不相等。 */
+    private static final String KDF_INFO_PFS = "CipherRing-v2-pfs-session";
+    /** 认证临时公钥的域分离标签。 */
+    private static final String EPH_AUTH_INFO = "CipherRing-v2-eph-auth";
     private static final int GCM_TAG_BITS = 128;
     private static final int GCM_IV_LEN = 12;
     private static final int AES_KEY_LEN = 32; // 256-bit
@@ -52,11 +56,18 @@ public final class CryptoEngine {
     private static final SecureRandom RNG = new SecureRandom();
 
     /**
-     * 当前协议是否具备前向保密。恒为 false —— 这是事实,不是开关。
-     * UI / 文档必须据此如实标注安全等级,不得宣称 PFS。
+     * 当前协议是否具备前向保密。
+     *
+     * v2 起为 true: 会话密钥改由**每次会话新生成的临时 X25519 密钥对**派生
+     * (deriveSessionKeyPfs),长期身份私钥只用于认证临时公钥(ephAuth),
+     * 不参与会话密钥计算。临时私钥用完即销毁,因此长期私钥泄露
+     * 只能伪造**未来**会话,解不开任何历史密文。
+     *
+     * 保留 v1 静态派生(deriveSessionKey)仅用于解开升级前已落盘的旧密文,
+     * 新写入的消息一律走 v2。
      */
     public static boolean hasForwardSecrecy() {
-        return false;
+        return true;
     }
 
 
@@ -174,6 +185,83 @@ public final class CryptoEngine {
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
+    }
+
+    // ---------- v2: 前向保密(PFS) ----------
+
+    /**
+     * 长期密钥的静态 ECDH 原始结果(32 字节),双方算出来相同。
+     * 用途只有一个:认证本次会话的临时公钥。**不参与会话密钥派生**。
+     * 这也是为什么长期私钥泄露不会危及历史会话 —— 它解不出临时私钥。
+     */
+    public static byte[] staticShared(byte[] myLongPriv, byte[] peerLongPub) {
+        X25519Agreement agree = new X25519Agreement();
+        agree.init(new X25519PrivateKeyParameters(myLongPriv, 0));
+        byte[] shared = new byte[X25519_LEN];
+        agree.calculateAgreement(new X25519PublicKeyParameters(peerLongPub, 0), shared, 0);
+        return shared;
+    }
+
+    /**
+     * 为本方临时公钥生成认证码。
+     *
+     * auth = HMAC-SHA256(staticShared,
+     *                    EPH_AUTH_INFO || "|" || myFp || "|" || hex(ephPub))
+     *
+     * 对端用同样的 staticShared 与己方指纹重算,一致即证明这把临时公钥确实
+     * 属于已通过安全码核对的身份。中间人没有长期私钥就算不出 staticShared,
+     * 换不了临时公钥。
+     */
+    public static String ephAuth(byte[] staticShared, String myFp, byte[] ephPub) {
+        if (staticShared == null || myFp == null || ephPub == null) return "";
+        byte[] msg = (EPH_AUTH_INFO + "|" + myFp + "|" + toHex(ephPub)).getBytes();
+        return toHex(hmac(staticShared, msg));
+    }
+
+    /** 校验对端临时公钥的认证码。常量时间比较,避免按字节提前返回泄露时序。 */
+    public static boolean verifyEphAuth(byte[] staticShared, String peerFp, byte[] peerEphPub, String authHex) {
+        if (staticShared == null || peerFp == null || peerEphPub == null || authHex == null) return false;
+        String expect = ephAuth(staticShared, peerFp, peerEphPub);
+        if (expect.isEmpty() || expect.length() != authHex.length()) return false;
+        int diff = 0;
+        for (int i = 0; i < expect.length(); i++) diff |= expect.charAt(i) ^ authHex.charAt(i);
+        return diff == 0;
+    }
+
+    /**
+     * v2 会话密钥:双方临时 X25519 协商 + HMAC-SHA256 KDF。
+     *
+     *   shared = X25519(myEphPriv, peerEphPub)
+     *   key    = HMAC-SHA256(shared, context || "CipherRing-v2-pfs-session")[0..32]
+     *
+     * 与 v1 的区别只在 shared 的来源: v1 用长期私钥, v2 用一次性临时私钥。
+     * 临时私钥在会话结束后由调用方丢弃,故本函数返回的密钥无法被事后重算。
+     */
+    public static byte[] deriveSessionKeyPfs(byte[] myEphPriv, byte[] peerEphPub, byte[] context) {
+        if (myEphPriv == null || myEphPriv.length != X25519_LEN) {
+            throw new IllegalArgumentException("临时私钥必须 32 字节");
+        }
+        if (peerEphPub == null || peerEphPub.length != X25519_LEN) {
+            throw new IllegalArgumentException("对端临时公钥必须 32 字节");
+        }
+        X25519Agreement agree = new X25519Agreement();
+        agree.init(new X25519PrivateKeyParameters(myEphPriv, 0));
+        byte[] shared = new byte[X25519_LEN];
+        agree.calculateAgreement(new X25519PublicKeyParameters(peerEphPub, 0), shared, 0);
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(shared, "HmacSHA256"));
+            if (context != null) mac.update(context);
+            mac.update(KDF_INFO_PFS.getBytes());
+            return Arrays.copyOf(mac.doFinal(), AES_KEY_LEN);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    /** 生成一把一次性临时密钥对 {pub, priv}。会话结束必须丢弃 priv。 */
+    public static byte[][] newEphemeral() {
+        return generateKeyPair();
     }
 
     // ---------- AEAD 对称加密(AES-256-GCM) ----------

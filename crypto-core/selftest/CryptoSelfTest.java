@@ -19,6 +19,11 @@ public final class CryptoSelfTest {
         testTamperDetected();
         testFingerprintStable();
         testForwardSecrecyClaim();
+        testPfsAgreement();
+        testPfsDiffersFromStatic();
+        testEphAuth();
+        testEphAuthRejectsForgery();
+        testPfsForwardSecrecyProperty();
 
         System.out.println();
         System.out.println("结果: " + pass + " 通过, " + fail + " 失败");
@@ -135,7 +140,97 @@ public final class CryptoSelfTest {
 
     // 该实现是静态 ECDH，必须如实报告不具备前向保密
     private static void testForwardSecrecyClaim() {
-        check("如实声明无前向保密", !CryptoEngine.hasForwardSecrecy());
+        check("v2 声明具备前向保密", CryptoEngine.hasForwardSecrecy());
+    }
+
+    // v2: 双方各出一把临时密钥,协商结果必须一致
+    private static void testPfsAgreement() {
+        byte[][] aLong = CryptoEngine.generateKeyPair();
+        byte[][] bLong = CryptoEngine.generateKeyPair();
+        byte[][] aEph = CryptoEngine.newEphemeral();
+        byte[][] bEph = CryptoEngine.newEphemeral();
+        byte[] ctx = "fpA|fpB".getBytes();
+
+        byte[] kA = CryptoEngine.deriveSessionKeyPfs(aEph[1], bEph[0], ctx);
+        byte[] kB = CryptoEngine.deriveSessionKeyPfs(bEph[1], aEph[0], ctx);
+        check("临时 ECDH 双端一致", Arrays.equals(kA, kB));
+        check("PFS 会话密钥 32 字节", kA.length == 32);
+        check("临时公钥不同于长期公钥", !Arrays.equals(aEph[0], aLong[0]));
+
+        byte[] kOther = CryptoEngine.deriveSessionKeyPfs(aEph[1], bEph[0], "other".getBytes());
+        check("不同 context 得到不同 PFS 密钥", !Arrays.equals(kA, kOther));
+    }
+
+    // v2 与 v1 必须永不相同(域分离生效)
+    private static void testPfsDiffersFromStatic() {
+        byte[][] aLong = CryptoEngine.generateKeyPair();
+        byte[][] bLong = CryptoEngine.generateKeyPair();
+        byte[] ctx = "ctx".getBytes();
+
+        byte[] legacy = CryptoEngine.deriveSessionKey(aLong[1], bLong[0], ctx);
+        // 把长期密钥当临时密钥用,若 KDF 标签没隔离就会算出同一把
+        byte[] v2 = CryptoEngine.deriveSessionKeyPfs(aLong[1], bLong[0], ctx);
+        check("v1/v2 密钥不相等(域分离)", !Arrays.equals(legacy, v2));
+    }
+
+    // 临时公钥认证:双方算出相同 auth,自己验得过,对方也验得过
+    private static void testEphAuth() {
+        byte[][] aLong = CryptoEngine.generateKeyPair();
+        byte[][] bLong = CryptoEngine.generateKeyPair();
+        byte[][] aEph = CryptoEngine.newEphemeral();
+        String fpA = CryptoEngine.fingerprint(aLong[0]);
+        String fpB = CryptoEngine.fingerprint(bLong[0]);
+
+        byte[] ssA = CryptoEngine.staticShared(aLong[1], bLong[0]);
+        byte[] ssB = CryptoEngine.staticShared(bLong[1], aLong[0]);
+        check("静态共享密钥双端一致", Arrays.equals(ssA, ssB));
+
+        String auth = CryptoEngine.ephAuth(ssA, fpA, aEph[0]);
+        check("auth 非空", auth != null && auth.length() == 64);
+        check("己方 auth 可被对端验证", CryptoEngine.verifyEphAuth(ssB, fpA, aEph[0], auth));
+    }
+
+    // 伪造:换公钥、换指纹、换共享密钥、篡改 auth 都必须被拒
+    private static void testEphAuthRejectsForgery() {
+        byte[][] aLong = CryptoEngine.generateKeyPair();
+        byte[][] bLong = CryptoEngine.generateKeyPair();
+        byte[][] aEph = CryptoEngine.newEphemeral();
+        byte[][] fakeEph = CryptoEngine.newEphemeral();
+        byte[][] evilLong = CryptoEngine.generateKeyPair();
+
+        String fpA = CryptoEngine.fingerprint(aLong[0]);
+        byte[] ssB = CryptoEngine.staticShared(bLong[1], aLong[0]);
+        String auth = CryptoEngine.ephAuth(CryptoEngine.staticShared(aLong[1], bLong[0]), fpA, aEph[0]);
+
+        check("替换临时公钥被拒", !CryptoEngine.verifyEphAuth(ssB, fpA, fakeEph[0], auth));
+        check("替换指纹被拒", !CryptoEngine.verifyEphAuth(ssB, CryptoEngine.fingerprint(evilLong[0]), aEph[0], auth));
+        byte[] evilSs = CryptoEngine.staticShared(evilLong[1], bLong[0]);
+        check("第三方共享密钥验证失败", !CryptoEngine.verifyEphAuth(evilSs, fpA, aEph[0], auth));
+
+        String bad = (auth.charAt(0) == 'a' ? "b" : "a") + auth.substring(1);
+        check("篡改 auth 首字节被拒", !CryptoEngine.verifyEphAuth(ssB, fpA, aEph[0], bad));
+        check("空 auth 被拒", !CryptoEngine.verifyEphAuth(ssB, fpA, aEph[0], ""));
+    }
+
+    // PFS 语义:长期私钥泄露后,攻击者能重算旧静态密钥,但算不出旧临时密钥
+    private static void testPfsForwardSecrecyProperty() {
+        byte[][] aLong = CryptoEngine.generateKeyPair();
+        byte[][] bLong = CryptoEngine.generateKeyPair();
+        byte[][] aEph = CryptoEngine.newEphemeral();
+        byte[][] bEph = CryptoEngine.newEphemeral();
+        byte[] ctx = "ctx".getBytes();
+
+        byte[] sessionKey = CryptoEngine.deriveSessionKeyPfs(aEph[1], bEph[0], ctx);
+
+        // 攻击者拿到双方长期私钥(最坏情况),用长期密钥派生的任何组合
+        byte[] recovered = CryptoEngine.deriveSessionKey(aLong[1], bLong[0], ctx);
+        byte[] recoveredSwap = CryptoEngine.deriveSessionKey(bLong[1], aLong[0], ctx);
+        byte[] guessedAsEph = CryptoEngine.deriveSessionKeyPfs(aLong[1], bLong[0], ctx);
+
+        check("长期私钥泄露解不开 PFS 会话密钥",
+              !Arrays.equals(sessionKey, recovered)
+              && !Arrays.equals(sessionKey, recoveredSwap)
+              && !Arrays.equals(sessionKey, guessedAsEph));
     }
 
     private static int indexOf(byte[] hay, byte[] needle) {

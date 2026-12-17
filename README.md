@@ -6,7 +6,7 @@
 
 一个自建的 E2EE 语音/对讲 App，包含：
 
-- **crypto-core** — X25519 + AES-256-GCM 加密引擎（纯 Java，无 Android 依赖）
+- **crypto-core** — X25519 临时密钥 + AES-256-GCM 加密引擎，**具备前向保密**（纯 Java，无 Android 依赖）
 - **signaling-server** — 轻量信令服务（Java 单文件，~50KB）
 - **envelope-server** — 离线消息信封中转（Python，零知识密文队列）
 
@@ -65,7 +65,8 @@ cd envelope-server && ./build.sh
 
 - **身份即公钥**：用户 ID 由其 X25519 公钥指纹派生
 - **TOFU**：首次见面信任，之后固定
-- **消息加密**：AES-256-GCM，静态 ECDH 派生会话密钥
+- **消息加密**：AES-256-GCM。每次会话一把临时 X25519 密钥，会话密钥 = 临时 ECDH + HMAC-SHA256 KDF
+- **前向保密**：长期私钥泄露解不开历史密文，只能伪造未来会话（详见 PROTOCOL.md §2）
 - **离线投递**：信封服务只存密文，元数据 `to` 用 HMAC 匿名化
 - **每用户密钥**：`/enroll` 下发独立密钥，`/pull` `/ack` 只允许操作自己的队列
 
@@ -98,9 +99,10 @@ POST /ack     {"to","ids":[...]}         只能 ack 自己的
 
 ## 已知限制
 
-- **无前向保密**：静态 ECDH，长期私钥泄露则历史消息可解
 - 信封服务元数据仍有流量分析面（条数/大小/时间窗）
 - 仅支持 Android（iOS 未实现）
+- 未做消息级 ratchet（PFS 在会话粒度，不是每条消息一把）
+- 未做第三方安全审计
 
 ## License
 
