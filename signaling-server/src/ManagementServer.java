@@ -30,8 +30,13 @@ public class ManagementServer {
     public static void start() {
         loadOrCreatePsk();
         Thread t = new Thread(() -> {
-            try (ServerSocket ss = new ServerSocket(MGMT_PORT)) {
-                SignalingServer.log("[mgmt] console listening on 0.0.0.0:" + MGMT_PORT);
+            // 默认只绑回环:管理口能改服务端配置,没有任何理由让公网看见它。
+            // 真要远程管理,显式设 CR_MGMT_BIND=0.0.0.0,自己承担暴露面。
+            String bind = System.getenv("CR_MGMT_BIND");
+            if (bind == null || bind.trim().isEmpty()) bind = "127.0.0.1";
+            try (ServerSocket ss = new ServerSocket(MGMT_PORT, 50,
+                    java.net.InetAddress.getByName(bind))) {
+                SignalingServer.log("[mgmt] console listening on " + bind + ":" + MGMT_PORT);
                 while (true) {
                     Socket s = ss.accept();
                     new Thread(() -> handle(s), "mgmt-conn").start();
@@ -68,13 +73,14 @@ public class ManagementServer {
                 f.setWritable(true, true);
             } catch (Throwable ignored) {}
             SignalingServer.log("[mgmt] generated new PSK -> " + f.getAbsolutePath());
-            SignalingServer.log("[mgmt] PSK(仅首次显示,已存盘): " + hex(k));
+            // 密钥不打进日志:日志会被轮转、被上传、被贴进 issue。
+            // 要用就自己去 cat 上面那个文件。
         } catch (Exception e) {
             // 兜底:内存 PSK,进程重启即变
             byte[] k = new byte[32];
             new SecureRandom().nextBytes(k);
             PSK = k;
-            SignalingServer.log("[mgmt] PSK fallback(in-memory): " + hex(k));
+            SignalingServer.log("[mgmt] PSK fallback(in-memory), 进程重启即失效");
         }
     }
 

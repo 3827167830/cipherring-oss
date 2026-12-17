@@ -17,11 +17,14 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-PORT = 8091
+# 部署路径与端口都可以用环境变量覆盖,不设则保持历史默认值(兼容已有部署)。
+# 想换目录就 export CR_DATA_DIR=/var/lib/cipherring 之类。
+PORT = int(os.environ.get("CR_ENV_PORT", "8091"))
 HOME = os.path.expanduser("~")
-STORE_PATH = os.path.join(HOME, "srvctl", "envelopes.jsonl")
-PSK_PATH = os.path.join(HOME, "cipherring", "env.txt")
-USERS_PATH = os.path.join(HOME, "srvctl", "envusers.json")
+DATA_DIR = os.environ.get("CR_DATA_DIR") or os.path.join(HOME, "srvctl")
+STORE_PATH = os.path.join(DATA_DIR, "envelopes.jsonl")
+USERS_PATH = os.path.join(DATA_DIR, "envusers.json")
+PSK_PATH = os.environ.get("CR_PSK_FILE") or os.path.join(HOME, "cipherring", "env.txt")
 
 MAX_PER_USER = 200
 MAX_BLOB = 64 * 1024

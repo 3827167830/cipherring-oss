@@ -80,16 +80,11 @@ def main():
         f.write(psk)
 
     port = free_port()
-    server = os.path.join(tmp, "envelope_server.py")
-    with open(SRC) as f:
-        code = f.read()
-    code = code.replace("PORT = 8091", "PORT = %d" % port, 1)
-    with open(server, "w") as f:
-        f.write(code)
-
-    env = dict(os.environ, HOME=home, PYTHONUNBUFFERED="1")
+    # 不再复制源码改端口字面量:服务端支持 CR_ENV_PORT,直接跑要发布的那份文件,
+    # 测的就是上线产物,顺带验证环境变量覆盖真的有效。
+    env = dict(os.environ, HOME=home, PYTHONUNBUFFERED="1", CR_ENV_PORT=str(port))
     log = open(os.path.join(tmp, "server.log"), "wb")
-    proc = subprocess.Popen([sys.executable, server], env=env, stdout=log, stderr=log)
+    proc = subprocess.Popen([sys.executable, SRC], env=env, stdout=log, stderr=log)
 
     try:
         ready = False
