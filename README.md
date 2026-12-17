@@ -44,6 +44,31 @@ cd cipherring-oss
 74 assertions across crypto, signaling and envelope. No network access needed
 except the BouncyCastle jar download.
 
+### Run your own server
+
+```bash
+./run_server.sh
+```
+
+First run compiles the signaling server, generates a self-signed cert and an
+envelope PSK, then starts both. Ctrl-C stops both.
+
+It prints your cert's SHA-256 fingerprint. **Paste it into the client before you
+build** — the client pins the certificate, so the author's default will not match
+your server:
+
+```java
+// app/src/ring/cipher/app/SignalingClient.java
+static final String TLS_PIN = "<your fingerprint, no colons, lowercase>";
+```
+
+A mismatch means no connection at all: the client refuses to fall back to
+plaintext, because a silent downgrade would defeat everything below it.
+
+Options `--sig-port` / `--env-port` / `--data-dir` / `--no-tls` (debug only),
+env `CR_DATA_DIR` / `CR_TLS_PASS` / `CR_MGMT_BIND`. Both services together sit
+around 200 MB, so a second-hand phone is enough.
+
 ### Status, honestly
 
 Not audited. No iOS client. PFS is per-session, not per-message.
