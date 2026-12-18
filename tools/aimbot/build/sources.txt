@@ -1,6 +1,0 @@
-src/com/aim/assist/Detector.java
-src/com/aim/assist/AssistService.java
-src/com/aim/assist/AimService.java
-src/com/aim/assist/MainActivity.java
-src/com/aim/assist/AutoInjectService.java
-build/gen/com/aim/assist/R.java
