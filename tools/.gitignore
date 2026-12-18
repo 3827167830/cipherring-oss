@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.apk
+*.log
+*.jks
+build/
+.git/
