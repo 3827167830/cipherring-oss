@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>灰产工具箱</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#0b0f14;color:#d6e2f0;font:14px/1.6 -apple-system,"PingFang SC",sans-serif;padding:12px}
+h1{font-size:18px;margin-bottom:4px;color:#5eead4}
+.sub{font-size:12px;color:#64748b;margin-bottom:14px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.tab{padding:7px 12px;border-radius:8px;background:#16202c;cursor:pointer;font-size:13px;border:1px solid #1e2d3d}
+.tab.on{background:#0d9488;border-color:#14b8a6;color:#fff}
+.card{background:#111a24;border:1px solid #1e2d3d;border-radius:10px;padding:14px;margin-bottom:12px}
+.card h3{font-size:14px;color:#5eead4;margin-bottom:10px}
+label{display:block;font-size:12px;color:#94a3b8;margin:8px 0 4px}
+input,textarea{width:100%;background:#0b0f14;border:1px solid #1e2d3d;color:#d6e2f0;border-radius:6px;padding:8px;font-size:13px;font-family:inherit}
+textarea{min-height:70px;resize:vertical}
+button{background:#0d9488;color:#fff;border:0;border-radius:6px;padding:9px 16px;font-size:13px;cursor:pointer;margin-top:10px}
+button:active{background:#0f766e}
+pre{background:#0b0f14;border:1px solid #1e2d3d;border-radius:6px;padding:10px;font-size:12px;overflow:auto;max-height:300px;white-space:pre-wrap;word-break:break-all;color:#a5f3fc}
+.hide{display:none}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>div{flex:1;min-width:120px}
+.ok{color:#4ade80}.bad{color:#f87171}
+</style></head><body>
+<h1>灰产工具箱</h1>
+<div class="sub">自用 · 模块化 · <span id="st">连接中…</span></div>
+<div class="tabs" id="tabs"></div>
+<div id="panel"></div>
+<script>
+const TOKEN = new URLSearchParams(location.search).get('t') || localStorage.gtb || 'changeme';
+localStorage.gtb = TOKEN;
+let MODS = [];
+
+async function api(path, body){
+  const opt = {headers:{'X-Token':TOKEN}};
+  if(body!==undefined){opt.method='POST';opt.headers['Content-Type']='application/json';opt.body=JSON.stringify(body);}
+  const r = await fetch('/api/'+path, opt);
+  return r.json();
+}
+
+function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}
+
+function show(name){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.n===name));
+  const m = MODS.find(x=>x.name===name);
+  const p = document.getElementById('panel');
+  p.innerHTML = `<div class="card"><h3>${esc(m.title)}</h3><div style="font-size:12px;color:#64748b;margin-bottom:8px">${esc(m.desc)}</div><div id="form"></div></div><pre id="out" class="hide"></pre>`;
+  buildForm(name);
+}
+
+function buildForm(name){
+  const f = document.getElementById('form');
+  if(name==='ocr'){
+    f.innerHTML = `<label>图片文件</label><input type="file" id="f0" accept="image/*">
+      <button onclick="runOcr()">识别</button>`;
+  } else if(name==='phone'){
+    f.innerHTML = `<label>手机号（11位）</label><input id="v0" placeholder="13800138000">
+      <button onclick="runPhone()">查询</button>`;
+  } else if(name==='media'){
+    f.innerHTML = `<label>视频链接</label><input id="v0" placeholder="https://www.bilibili.com/video/BV...">
+      <button onclick="runMedia()">解析</button>`;
+  }
+}
+
+function out(o){const e=document.getElementById('out');e.classList.remove('hide');e.textContent=JSON.stringify(o,null,2);}
+
+async function runOcr(){
+  const file = document.getElementById('f0').files[0];
+  if(!file) return out({ok:false,err:'请选图片'});
+  const fd = new FormData(); fd.append('image', file);
+  const r = await fetch('/api/ocr',{method:'POST',headers:{'X-Token':TOKEN},body:fd});
+  out(await r.json());
+}
+async function runPhone(){
+  out(await api('phone',{tel:document.getElementById('v0').value.trim()}));
+}
+async function runMedia(){
+  out(await api('media_info',{url:document.getElementById('v0').value.trim()}));
+}
+
+async function boot(){
+  const h = await api('list');
+  MODS = h.modules || [];
+  const st = document.getElementById('st');
+  const hh = await api('list');
+  st.innerHTML = `<span class="ok">${MODS.length} 模块就绪</span>`;
+  document.getElementById('tabs').innerHTML = MODS.map(m=>
+    `<div class="tab" data-n="${m.name}" onclick="show('${m.name}')">${esc(m.title)}</div>`).join('');
+  if(MODS[0]) show(MODS[0].name);
+}
+boot();
+</script></body></html>

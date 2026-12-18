@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AimAssist</string>
+    <string name="acc_desc">屏幕画面分析与手势辅助（单机游戏调试用）</string>
+</resources>
